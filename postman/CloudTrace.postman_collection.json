@@ -1,0 +1,955 @@
+{
+  "info": {
+    "name": "CloudTrace end-to-end demo",
+    "description": "CloudTrace acceptance flow (PRD section 8). Start the app with .\\mvnw.cmd spring-boot:run, then Run the folder '1 Automated flow' top to bottom. The '2 Tamper demo' folder needs a manual file edit before each request. Evidence is synthetic; incidents are probable and need investigator review.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 Automated flow",
+      "description": "Acceptance steps 1-11 and 13. Runs top to bottom with no manual edits.",
+      "item": [
+        {
+          "name": "00 Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Setup check: the application and its H2 database are running."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Application and database UP\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.status).to.eql(\"UP\");",
+                  "    pm.expect(j.database).to.eql(\"UP\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01 Create investigation case",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ]
+            },
+            "description": "Acceptance step 1. Saves the new case id into the collection variable caseId.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"caseName\": \"Suspected credential compromise\",\n  \"investigator\": \"Anish Bhardwaj\",\n  \"region\": \"us-east-1\",\n  \"suspectedUser\": \"victim-user\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Case number assigned\", () => pm.expect(j.caseNumber).to.match(/^CASE-\\d{3,}$/));",
+                  "pm.collectionVariables.set(\"caseId\", j.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 Upload CloudTrail evidence",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/evidence",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "evidence"
+              ]
+            },
+            "description": "Acceptance steps 2-5. In the Body tab, select the file dataset\\credential-compromise.json from your project folder (Postman may show it as missing until you pick it once). Saves evidenceId and storedAs.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "dataset/credential-compromise.json"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Original preserved (PRESERVED, stored under a server-generated name)\", () => {",
+                  "    pm.expect(j.integrityStatus).to.eql(\"PRESERVED\");",
+                  "    pm.expect(j.storedAs).to.match(/^case-\\d+\\/.+\\.json$/);",
+                  "});",
+                  "pm.test(\"SHA-256 generated (64 hex chars)\", () => pm.expect(j.sha256).to.match(/^[0-9a-f]{64}$/));",
+                  "pm.test(\"About 50 events normalized\", () => {",
+                  "    pm.expect(j.parsing.recordsReceived).to.eql(50);",
+                  "    pm.expect(j.parsing.recordsParsed).to.eql(50);",
+                  "    pm.expect(j.parsing.recordsFailed).to.eql(0);",
+                  "});",
+                  "pm.collectionVariables.set(\"evidenceId\", j.id);",
+                  "pm.collectionVariables.set(\"storedAs\", j.storedAs);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 Normalized events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "events"
+              ]
+            },
+            "description": "Acceptance step 5: every record became a normalized CloudEvent."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"50 normalized events\", () => pm.expect(pm.response.json().length).to.eql(50));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 Chronological timeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/timeline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "timeline"
+              ]
+            },
+            "description": "Acceptance step 6."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Sorted by timestamp ascending\", () => {",
+                  "    for (let i = 1; i < t.length; i++) {",
+                  "        pm.expect(Date.parse(t[i].timestamp)).to.be.at.least(Date.parse(t[i - 1].timestamp));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 Run analysis",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/analyze",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "analyze"
+              ]
+            },
+            "description": "Acceptance step 7. Safe to run again: findings and incidents are regenerated, never duplicated."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"50 events, 6 findings, 1 incident\", () => {",
+                  "    pm.expect(j.eventsAnalyzed).to.eql(50);",
+                  "    pm.expect(j.findingsCreated).to.eql(6);",
+                  "    pm.expect(j.incidentsCreated).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 Findings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/findings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "findings"
+              ]
+            },
+            "description": "Acceptance steps 8-9."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const f = pm.response.json();",
+                  "pm.test(\"6 explainable findings with severity and provenance\", () => {",
+                  "    pm.expect(f.length).to.eql(6);",
+                  "    f.forEach(x => {",
+                  "        pm.expect(x.severity).to.be.oneOf([\"LOW\", \"MEDIUM\", \"HIGH\", \"CRITICAL\"]);",
+                  "        pm.expect(x.reason).to.be.a(\"string\").and.not.empty;",
+                  "        pm.expect(x.eventId).to.be.a(\"number\");",
+                  "        pm.expect(x.evidenceSha256).to.match(/^[0-9a-f]{64}$/);",
+                  "    });",
+                  "});",
+                  "pm.test(\"Correlation linked exactly 3 findings (CT-R001, CT-R002, CT-R005 of victim-user)\", () => {",
+                  "    const linked = f.filter(x => x.incidentId !== null).map(x => x.ruleId).sort();",
+                  "    pm.expect(linked).to.eql([\"CT-R001\", \"CT-R002\", \"CT-R005\"]);",
+                  "});",
+                  "pm.test(\"MITRE verified (Stage 10)\", () => {",
+                  "    pm.response.json().forEach(f => pm.expect(f.mitreStatus).to.match(/^VERIFIED/));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 Incidents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "incidents"
+              ]
+            },
+            "description": "Acceptance step 10. The incident is probable and needs investigator review."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const i = pm.response.json();",
+                  "pm.test(\"One Possible AWS Account Compromise incident\", () => {",
+                  "    pm.expect(i.length).to.eql(1);",
+                  "    pm.expect(i[0].classification).to.eql(\"Possible AWS Account Compromise\");",
+                  "    pm.expect(i[0].principal).to.eql(\"victim-user\");",
+                  "    pm.expect(i[0].severity).to.eql(\"CRITICAL\");",
+                  "    pm.expect(i[0].confidence).to.eql(\"HIGH\");",
+                  "    pm.expect(i[0].linkedFindings.length).to.eql(3);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 Verify evidence (expect VERIFIED)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidence/{{evidenceId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidence",
+                "{{evidenceId}}",
+                "verify"
+              ]
+            },
+            "description": "Acceptance step 11: the stored file is re-hashed and compared with the recorded SHA-256."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"VERIFIED\", () => pm.expect(pm.response.json().integrityStatus).to.eql(\"VERIFIED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 Case summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "summary"
+              ]
+            },
+            "description": "Acceptance step 13."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Summary statistics\", () => {",
+                  "    pm.expect(s.evidenceCount).to.eql(1);",
+                  "    pm.expect(s.eventCount).to.eql(50);",
+                  "    pm.expect(s.suspiciousEventCount).to.eql(6);",
+                  "    pm.expect(s.findingCount).to.eql(6);",
+                  "    pm.expect(s.incidentCount).to.eql(1);",
+                  "    pm.expect(s.suspectedPrincipal).to.eql(\"victim-user\");",
+                  "    pm.expect(s.affectedServices).to.eql([\"CloudTrail\", \"EC2\", \"IAM\", \"S3\"]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09a Case risk and MITRE (Stage 10)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/risk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "risk"
+              ]
+            },
+            "description": "Stage 10: case risk score with formula, per-finding and per-incident scores, ATT&CK tactic coverage."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Case risk CRITICAL (100) from the incident\", () => {",
+                  "    pm.expect(r.riskScore).to.eql(100);",
+                  "    pm.expect(r.riskLevel).to.eql(\"CRITICAL\");",
+                  "    pm.expect(r.basis).to.include(\"incident\");",
+                  "});",
+                  "pm.test(\"Finding scores and ATT&CK tactics\", () => {",
+                  "    pm.expect(r.findings.map(f => f.riskScore)).to.eql([95, 75, 65, 65, 50, 40]);",
+                  "    pm.expect(r.tacticCoverage.map(t => t.tactic)).to.eql([\"Persistence\", \"Privilege Escalation\", \"Defense Impairment\", \"Collection\"]);",
+                  "    pm.expect(r.attackVersion).to.eql(\"ATT&CK Enterprise v20\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09b MITRE mapping (Stage 10)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/mitre/mapping",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mitre",
+                "mapping"
+              ]
+            },
+            "description": "Stage 10: which ATT&CK technique each rule maps to."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"Seven rules, all mapped\", () => {",
+                  "    pm.expect(m.rules.map(x => x.ruleId + \" \" + x.technique.id)).to.eql([\"CT-N001 T1133\", \"CT-N002 T1048\", \"CT-R001 T1098.001\", \"CT-R002 T1098.003\", \"CT-R003 T1686.001\", \"CT-R004 T1530\", \"CT-R005 T1685.002\"]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09c PDF forensic report (Stage 12)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/report.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "report.pdf"
+              ]
+            },
+            "description": "Stage 12: downloads the PDF report. In Postman use Send and Download (arrow next to Send) to save it. X-Report-SHA256 is the hash of the exact bytes."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"A PDF download\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.eql(\"application/pdf\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"CloudTrace-CASE-\");",
+                  "});",
+                  "pm.test(\"Report SHA-256 header present\", () => pm.expect(pm.response.headers.get(\"X-Report-SHA256\")).to.match(/^[0-9a-f]{64}$/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09d List cases (Stage 15)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ]
+            },
+            "description": "Stage 15: the case list the dashboard shows, newest first."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"This run's case is listed\", () => pm.expect(j.map(c => c.id)).to.include(Number(pm.collectionVariables.get(\"caseId\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09e List case evidence (Stage 15)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/evidence",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "evidence"
+              ]
+            },
+            "description": "Stage 15: evidence items of the case, as the dashboard's Evidence tab shows them."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Uploaded evidence is listed with its SHA-256\", () => {",
+                  "    pm.expect(j.length).to.be.at.least(1);",
+                  "    pm.expect(j[0].sha256).to.match(/^[0-9a-f]{64}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 Tamper demo (manual)",
+      "description": "Acceptance step 12. Use only the synthetic dataset. Follow STAGE-8.md section 8.",
+      "item": [
+        {
+          "name": "10 Verify after tampering (expect TAMPERED)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidence/{{evidenceId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidence",
+                "{{evidenceId}}",
+                "verify"
+              ]
+            },
+            "description": "Acceptance step 12. MANUAL STEP FIRST: back up and edit the stored file named in the storedAs variable (see STAGE-8.md section 8). Then send this request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"TAMPERED\", () => pm.expect(pm.response.json().integrityStatus).to.eql(\"TAMPERED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 Verify after restoring (expect VERIFIED)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidence/{{evidenceId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidence",
+                "{{evidenceId}}",
+                "verify"
+              ]
+            },
+            "description": "MANUAL STEP FIRST: copy the backup over the stored file. Then send this request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"VERIFIED again\", () => pm.expect(pm.response.json().integrityStatus).to.eql(\"VERIFIED\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 Network evidence (Stage 11)",
+      "description": "Run AFTER folder 1, on the same case. Adds VPC Flow Logs as a second evidence source. Follow STAGE-11.md.",
+      "item": [
+        {
+          "name": "30 Upload VPC Flow Logs",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/evidence",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "evidence"
+              ]
+            },
+            "description": "Stage 11. In the Body tab, select dataset\\vpc-flow-logs.log from your project folder (pick it once). Uploads network evidence into the SAME case as folder 1.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "dataset/vpc-flow-logs.log"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Flow log preserved and hashed\", () => {",
+                  "    pm.expect(j.evidenceType).to.eql(\"VPC_FLOW_LOG\");",
+                  "    pm.expect(j.storedAs).to.match(/^case-\\d+\\/.+\\.log$/);",
+                  "    pm.expect(j.sha256).to.match(/^[0-9a-f]{64}$/);",
+                  "});",
+                  "pm.test(\"28 flow records normalized\", () => {",
+                  "    pm.expect(j.parsing.recordsReceived).to.eql(28);",
+                  "    pm.expect(j.parsing.recordsParsed).to.eql(28);",
+                  "    pm.expect(j.parsing.recordsFailed).to.eql(0);",
+                  "});",
+                  "pm.collectionVariables.set(\"flowEvidenceId\", j.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "31 Re-run analysis (both sources)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/analyze",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "analyze"
+              ]
+            },
+            "description": "Stage 11: analysis over CloudTrail and VPC Flow Log events together."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"78 events, 8 findings, 2 incidents\", () => {",
+                  "    pm.expect(j.eventsAnalyzed).to.eql(78);",
+                  "    pm.expect(j.findingsCreated).to.eql(8);",
+                  "    pm.expect(j.incidentsCreated).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "32 Incidents (network incident)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "incidents"
+              ]
+            },
+            "description": "Stage 11: CT-C002 links the security group change, the accepted SSH connection and the outbound transfer."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "pm.test(\"Two incidents; the network one is CRITICAL with HIGH confidence\", () => {",
+                  "    pm.expect(list.length).to.eql(2);",
+                  "    const n = list[1];",
+                  "    pm.expect(n.classification).to.eql(\"Exposed SSH Accessed from the Internet\");",
+                  "    pm.expect(n.severity).to.eql(\"CRITICAL\");",
+                  "    pm.expect(n.confidence).to.eql(\"HIGH\");",
+                  "    pm.expect(n.linkedFindings.map(f => f.ruleId)).to.eql([\"CT-R003\", \"CT-N001\", \"CT-N002\"]);",
+                  "    pm.expect(n.riskScore).to.eql(89);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "33 Merged timeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/timeline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "timeline"
+              ]
+            },
+            "description": "Stage 11: one timeline with CloudTrail and VPC Flow Log events in time order."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"78 events from both sources, ascending\", () => {",
+                  "    pm.expect(t.length).to.eql(78);",
+                  "    pm.expect(new Set(t.map(e => e.sourceType))).to.have.all.keys(\"CLOUDTRAIL\", \"VPC_FLOW_LOGS\");",
+                  "    for (let i = 1; i < t.length; i++) pm.expect(t[i].timestamp >= t[i - 1].timestamp).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 Live AWS acquisition (Stage 13)",
+      "description": "Optional. Works without AWS: with the default settings request 41 returns 503 (disabled). Follow STAGE-13.md to enable it with your own AWS account.",
+      "item": [
+        {
+          "name": "40 AWS acquisition status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/aws/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "aws",
+                "status"
+              ]
+            },
+            "description": "Stage 13: shows whether live acquisition is enabled. Makes no AWS call."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Read-only API only\", () => pm.expect(s.apiCallsUsed).to.eql([\"cloudtrail:LookupEvents\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "41 Acquire CloudTrail from AWS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/acquisitions/cloudtrail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "acquisitions",
+                "cloudtrail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"region\": \"us-east-1\",\n  \"startTime\": \"2026-10-24T00:00:00Z\",\n  \"endTime\": \"2026-10-25T00:00:00Z\",\n  \"maxEvents\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Stage 13: pulls CloudTrail event history from AWS into this case. Needs cloudtrace.aws.acquisition.enabled=true and AWS credentials; otherwise the expected answer is 503 (disabled). Change startTime/endTime to a range with activity in your account (at most 90 days ago)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 acquired, or 503 because live acquisition is disabled\", () => pm.expect(pm.response.code).to.be.oneOf([201, 503]));",
+                  "if (pm.response.code === 201) {",
+                  "    const e = pm.response.json();",
+                  "    pm.test(\"Preserved as AWS_API evidence with SHA-256\", () => {",
+                  "        pm.expect(e.acquisitionMode).to.eql(\"AWS_API\");",
+                  "        pm.expect(e.sha256).to.match(/^[0-9a-f]{64}$/);",
+                  "        pm.expect(e.sourceDetail).to.include(\"LookupEvents\");",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"Disabled message\", () => pm.expect(pm.response.json().message).to.include(\"disabled\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "caseId",
+      "value": ""
+    },
+    {
+      "key": "evidenceId",
+      "value": ""
+    },
+    {
+      "key": "storedAs",
+      "value": ""
+    },
+    {
+      "key": "flowEvidenceId",
+      "value": ""
+    }
+  ]
+}

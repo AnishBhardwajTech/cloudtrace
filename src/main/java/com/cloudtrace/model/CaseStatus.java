@@ -1,3 +1,9 @@
 package com.cloudtrace.model;
 
-public enum CaseStatus { OPEN, IN_PROGRESS, CLOSED }
+/**
+ * Lifecycle status of an investigation case. Phase 1 only uses OPEN.
+ */
+public enum CaseStatus {
+    OPEN,
+    CLOSED
+}

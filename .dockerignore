@@ -1,0 +1,9 @@
+target/
+data/
+evidence-store/
+logs/
+.env
+.git/
+.vscode/
+.idea/
+*.log

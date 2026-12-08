@@ -1,103 +1,66 @@
-# CloudTrace: Cloud Forensic Investigation Framework
+# CloudTrace
 
-CloudTrace is an object-oriented Java application for investigating security incidents in AWS. It collects CloudTrail logs as **evidence** (using the AWS SDK for Java or exported log files), fingerprints every record with **SHA-256**, stores cases and evidence in **MySQL**, detects attacker behaviour with a set of forensic rules, keeps a **chain of custody**, and produces a **PDF report with JFreeChart charts**. It is tested with **JUnit 5**.
+Post-incident forensics for AWS. CloudTrace takes CloudTrail and VPC Flow Log evidence, preserves it with a SHA-256 hash, builds one timeline, runs detection and correlation rules, scores risk, maps findings to MITRE ATT&CK and produces a PDF report.
 
-![CI](https://github.com/AnishBhardwajTech/cloudtrace/actions/workflows/ci.yml/badge.svg)
+B.Tech CSE major project, UPES. Java 17, Spring Boot 3.5, JPA, H2 or PostgreSQL.
 
-| Report summary and charts | Findings and chain of custody |
-| --- | --- |
-| ![page 1](docs/report-page1.png) | ![page 2](docs/report-page2.png) |
+> The dataset in `dataset/` is synthetic (CloudTrail-compatible JSON and VPC Flow Log format). Live AWS acquisition (Stage 13) is off by default and was tested only against a local fake endpoint.
 
-The full sample report is in [`sample/sample-report.pdf`](sample/sample-report.pdf).
+## Run it
 
-## Features
+| How | Command (from this folder) | Database |
+|---|---|---|
+| Development | `.\mvnw.cmd spring-boot:run` | H2 file in `data\` |
+| Runnable jar | `.\mvnw.cmd clean package` then `java -jar target\cloudtrace-0.1.0.jar --spring.profiles.active=prod` | H2 file in `data\` |
+| Docker Compose | copy `.env.example` to `.env`, set the password, then `docker compose up -d --build` | PostgreSQL 16 container |
 
-- **Evidence collection** from the CloudTrail `LookupEvents` API (AWS SDK v2, paginated, filter by user) or from CloudTrail log files (`.json` / `.json.gz`, single file or whole folder exported from S3)
-- **Integrity**: every original record is stored verbatim and hashed with SHA-256 at collection; `verify` re-hashes everything and names any altered record
-- **Chain of custody**: every action (case opened, evidence collected, analysis, verification, report generated with its own hash, case closed) is logged with who and when
-- **8 detection rules** covering common attack stages:
+Then open **http://localhost:8080/** for the dashboard, or use the Postman collection in `postman/`.
 
-  | Rule | Severity | Detects |
-  | --- | --- | --- |
-  | BRUTE-FORCE | High, or Critical if a login then succeeds | 5+ failed console logins from one IP within 10 minutes |
-  | LOG-TAMPER | Critical | StopLogging, DeleteTrail, DeleteFlowLogs, disabling GuardDuty / Config / Security Hub |
-  | PRIV-ESC | High | Attaching admin policies, inline policies, creating keys or passwords for other users |
-  | SG-OPENED | High | Security group rules opened to 0.0.0.0/0 or ::/0 |
-  | ROOT-USAGE | High | Any successful action by the root user |
-  | LOGIN-NO-MFA | Medium | Successful console login without MFA |
-  | RECON | Medium | 10+ access-denied errors by one identity within 15 minutes |
-  | S3-EXPOSURE | Medium | Bucket ACL, policy, public access block or encryption changes |
+Run the tests with `.\mvnw.cmd clean test`.
 
-- **MySQL** schema for cases, evidence, findings and custody, with SQL aggregation for the report
-- **PDF reports** (OpenPDF) with an activity timeline, events-by-actor and findings-by-severity charts (JFreeChart), a findings table, the chain of custody and an evidence appendix with hashes
-- **Case lifecycle**: OPEN → IN_PROGRESS → CLOSED; closed cases reject new evidence
+## REST API
 
-## Design
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | server and database status |
+| POST, GET | `/api/cases` | create a case, list cases |
+| GET | `/api/cases/{caseId}` | one case |
+| POST, GET | `/api/cases/{caseId}/evidence` | upload evidence (`.json` CloudTrail, `.log`/`.txt` VPC Flow Logs), list it |
+| POST | `/api/evidence/{evidenceId}/verify` | re-hash stored evidence (VERIFIED or TAMPERED) |
+| GET | `/api/cases/{caseId}/events`, `/timeline` | normalized events, chronological timeline |
+| POST | `/api/cases/{caseId}/analyze` | run detection and correlation |
+| GET | `/api/cases/{caseId}/findings`, `/incidents`, `/summary`, `/risk` | results |
+| GET | `/api/cases/{caseId}/report.pdf` | PDF report (SHA-256 in the `X-Report-SHA256` header) |
+| GET | `/api/mitre/mapping` | rule to ATT&CK technique mapping |
+| GET | `/api/aws/status` | live acquisition settings |
+| POST | `/api/cases/{caseId}/acquisitions/cloudtrail` | acquire from CloudTrail LookupEvents (disabled by default) |
 
-```
-                    ┌──────────────── EvidenceCollector (interface) ───────────────┐
-                    │  CloudTrailApiCollector (AWS SDK)   CloudTrailFileCollector  │
-                    └────────────────────────────┬─────────────────────────────────┘
-                                                 ▼
- Main (CLI) ──► InvestigationService ──► CaseRepository (JDBC) ──► MySQL
-                    │          │
-                    │          └──► Analyzer ──► DetectionRule (interface)
-                    │                              ├─ EventMatchRule (abstract): ROOT-USAGE, LOG-TAMPER, PRIV-ESC, ...
-                    │                              └─ BurstRule (abstract, sliding window): BRUTE-FORCE, RECON
-                    └──► PdfReportGenerator ──► Charts (JFreeChart)
-```
+## Configuration
 
-New detections are added by extending `EventMatchRule` (single events) or `BurstRule` (N events in a time window) and registering them in `Rules.all()`.
+Profiles: none (H2, development), `postgres` (PostgreSQL), `prod` (production settings, combine with `postgres` if needed).
+Secrets are never stored in the project: the PostgreSQL password comes from `CLOUDTRACE_DB_PASSWORD`, and AWS credentials from an AWS profile.
 
-## Quick start
+| Variable | Default | Used by |
+|---|---|---|
+| `CLOUDTRACE_DB_URL` | `jdbc:postgresql://localhost:5432/cloudtrace` | `postgres` |
+| `CLOUDTRACE_DB_USER` | `cloudtrace` | `postgres` |
+| `CLOUDTRACE_DB_PASSWORD` | none | `postgres`, Docker Compose |
+| `CLOUDTRACE_BIND_ADDRESS` | `127.0.0.1` | `prod` |
+| `CLOUDTRACE_PORT` | `8080` | `prod`, Docker Compose |
+| `CLOUDTRACE_EVIDENCE_STORE` | `./evidence-store` | `prod` |
+| `CLOUDTRACE_LOG_DIR` | `./logs` | `prod` |
 
-Requirements: Java 17+, Maven, and MySQL 8 (or Docker).
+## Security note
 
-```bash
-docker compose up -d mysql
-mvn package
-export CLOUDTRACE_DB_URL="jdbc:mysql://localhost:3306/cloudtrace?serverTimezone=UTC"
-export CLOUDTRACE_DB_USER=cloudtrace CLOUDTRACE_DB_PASSWORD=cloudtrace
-
-java -jar target/cloudtrace.jar case-open --title "Compromised CI user" --investigator anish
-java -jar target/cloudtrace.jar import  --case 1 --path sample/cloudtrail-incident.json
-java -jar target/cloudtrace.jar analyze --case 1
-java -jar target/cloudtrace.jar verify  --case 1
-java -jar target/cloudtrace.jar report  --case 1 --out case1.pdf
-java -jar target/cloudtrace.jar close   --case 1
-```
-
-To collect live from AWS instead of a file (uses your normal AWS credentials; needs `cloudtrail:LookupEvents`):
-
-```bash
-java -jar target/cloudtrace.jar collect --case 1 --hours 48 --region us-east-1 [--user dev-jenkins]
-```
-
-## The sample incident
-
-[`sample/cloudtrail-incident.json`](sample/cloudtrail-incident.json) is a fictional account compromise in the real CloudTrail format, generated by [`sample/generate_sample.py`](sample/generate_sample.py). An attacker brute-forces the `dev-jenkins` console login from a Tor exit node, probes IAM, Secrets Manager and KMS, grants itself AdministratorAccess, creates a backdoor key for another user, stops CloudTrail, opens SSH to the internet and changes an S3 bucket policy. CloudTrace finds every stage, and also flags the responder's use of the root account.
-
-## Tests
-
-```bash
-mvn test                                     # JUnit 5, using H2 in MySQL mode
-CLOUDTRACE_TEST_MYSQL_URL="jdbc:mysql://localhost:3306/cloudtrace_test?serverTimezone=UTC" \
-CLOUDTRACE_TEST_MYSQL_USER=root CLOUDTRACE_TEST_MYSQL_PASSWORD=root mvn test   # also against real MySQL
-```
-
-33 tests cover log parsing, hashing, the AWS SDK collector (Mockito-mocked client and pagination), every detection rule, the repository on H2 and MySQL, tamper detection, the case lifecycle, PDF content, and the CLI end to end. GitHub Actions runs them against a MySQL 8.4 service container, builds the jar, generates the sample report and publishes the JaCoCo coverage report.
+CloudTrace has no login yet. It is meant to run on the investigator's own PC: the `prod` profile and Docker Compose only accept connections from this PC (127.0.0.1). Don't expose it to a network without adding authentication and HTTPS first.
 
 ## Project layout
 
 ```
-src/main/java/com/cloudtrace/
-  model/      InvestigationCase, Evidence, Finding, CustodyEntry, Severity
-  collect/    EvidenceCollector, CloudTrailApiCollector, CloudTrailFileCollector, parser, hashing
-  analysis/   DetectionRule, EventMatchRule, Rules, Analyzer
-  store/      Database, CaseRepository (JDBC)
-  service/    InvestigationService, IntegrityReport
-  report/     PdfReportGenerator, Charts
-  cli/        Main
-src/main/resources/schema.sql   MySQL schema
-sample/                          sample incident logs and report
+src/main/java/com/cloudtrace/   controllers, services, detection, correlation, risk, report, aws
+src/main/resources/static/      web dashboard (plain HTML, CSS, JavaScript)
+dataset/                        synthetic evidence and ground truth
+postman/                        Postman collection
+scripts/                        PostgreSQL setup, AWS read-only policy, PowerShell workflow
+Dockerfile, docker-compose.yml  deployment
 ```

@@ -1,0 +1,38 @@
+{
+  "Records": [
+    {
+      "eventVersion": "1.08",
+      "userIdentity": {
+        "type": "IAMUser",
+        "principalId": "AIDAVICTIMUSERXX",
+        "arn": "arn:aws:iam::111122223333:user/victim-user",
+        "accountId": "111122223333",
+        "accessKeyId": "ASIAVICTIMSESSION01",
+        "userName": "victim-user"
+      },
+      "eventTime": "2026-10-14T10:00:00Z",
+      "eventSource": "iam.amazonaws.com",
+      "eventName": "CreateAccessKey",
+      "awsRegion": "us-east-1",
+      "sourceIPAddress": "203.0.113.50",
+      "userAgent": "aws-cli/2.15.0 Python/3.11.6 Windows/10 exe/AMD64",
+      "requestParameters": {
+        "userName": "victim-user"
+      },
+      "responseElements": {
+        "accessKey": {
+          "userName": "victim-user",
+          "accessKeyId": "AKIAVICTIMNEWKEY0099",
+          "status": "Active"
+        }
+      },
+      "requestID": "ad7140d9-2cc2-4134-8bae-6b90ba3dede2",
+      "eventID": "7b48b9a9-ceae-4290-a647-9f2fc4a7ce3a",
+      "readOnly": false,
+      "eventType": "AwsApiCall",
+      "managementEvent": true,
+      "recipientAccountId": "111122223333",
+      "eventCategory": "Management"
+    }
+  ]
+}

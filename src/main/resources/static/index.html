@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CloudTrace Dashboard</title>
+    <link rel="icon" href="img/logo.svg">
+    <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+<header class="topbar">
+    <img class="logo" src="img/logo.svg" alt="CloudTrace">
+    <div class="status-badges">
+        <span id="health-badge" class="badge">Checking server...</span>
+        <span id="aws-badge" class="badge">AWS: ...</span>
+    </div>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <section class="panel">
+            <h2>New case</h2>
+            <form id="case-form" autocomplete="off">
+                <label>Case name <input name="caseName" required maxlength="150" placeholder="Suspected credential compromise"></label>
+                <label>Investigator <input name="investigator" required maxlength="100" placeholder="Your name"></label>
+                <label>Region <input name="region" maxlength="30" placeholder="us-east-1 (optional)"></label>
+                <label>Suspected user <input name="suspectedUser" maxlength="100" placeholder="victim-user (optional)"></label>
+                <button type="submit" class="primary">Create case</button>
+            </form>
+        </section>
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Cases</h2>
+                <button id="refresh-cases" class="link" type="button">Refresh</button>
+            </div>
+            <ul id="case-list" class="case-list"></ul>
+        </section>
+    </aside>
+
+    <main class="main">
+        <section id="empty-state" class="panel empty">
+            <h1>No case selected</h1>
+            <p>Create a case on the left, or pick an existing one. Then upload evidence
+                (<code>.json</code> CloudTrail or <code>.log</code>/<code>.txt</code> VPC Flow Logs) and run the analysis.</p>
+        </section>
+
+        <section id="case-view" hidden>
+            <div class="case-header panel">
+                <div>
+                    <div class="case-number" id="case-number"></div>
+                    <h1 id="case-name"></h1>
+                    <div class="muted" id="case-meta"></div>
+                </div>
+                <div class="risk" id="case-risk"></div>
+            </div>
+
+            <div class="actions panel">
+                <label class="file-button">
+                    <input id="evidence-file" type="file" accept=".json,.log,.txt">
+                    <span>Upload evidence</span>
+                </label>
+                <button id="analyze-btn" type="button" class="primary">Run analysis</button>
+                <a id="report-link" class="button" href="#" download>Download PDF report</a>
+                <span id="action-status" class="muted" role="status"></span>
+            </div>
+
+            <nav class="tabs" role="tablist">
+                <button type="button" data-tab="overview" class="active">Overview</button>
+                <button type="button" data-tab="evidence">Evidence</button>
+                <button type="button" data-tab="timeline">Timeline</button>
+                <button type="button" data-tab="findings">Findings</button>
+                <button type="button" data-tab="incidents">Incidents</button>
+                <button type="button" data-tab="mitre">MITRE ATT&amp;CK</button>
+                <button type="button" data-tab="aws">AWS acquisition</button>
+            </nav>
+
+            <section class="tab panel" id="tab-overview"></section>
+            <section class="tab panel" id="tab-evidence" hidden></section>
+            <section class="tab panel" id="tab-timeline" hidden>
+                <div class="filters">
+                    <select id="tl-source">
+                        <option value="">All sources</option>
+                        <option value="CLOUDTRAIL">CloudTrail</option>
+                        <option value="VPC_FLOW_LOGS">VPC Flow Logs</option>
+                    </select>
+                    <label class="inline"><input type="checkbox" id="tl-suspicious"> Suspicious only</label>
+                    <input id="tl-search" type="search" placeholder="Search action, principal, IP...">
+                    <span id="tl-count" class="muted"></span>
+                </div>
+                <div class="table-wrap"><table id="tl-table"></table></div>
+            </section>
+            <section class="tab panel" id="tab-findings" hidden></section>
+            <section class="tab panel" id="tab-incidents" hidden></section>
+            <section class="tab panel" id="tab-mitre" hidden></section>
+            <section class="tab panel" id="tab-aws" hidden>
+                <p class="muted" id="aws-note"></p>
+                <form id="aws-form" class="grid-form" autocomplete="off">
+                    <label>Region <input name="region" placeholder="us-east-1"></label>
+                    <label>Start (UTC) <input name="startTime" required placeholder="2026-10-24T00:00:00Z"></label>
+                    <label>End (UTC) <input name="endTime" required placeholder="2026-10-25T00:00:00Z"></label>
+                    <label>Max events <input name="maxEvents" type="number" min="1" placeholder="500"></label>
+                    <label>Filter key
+                        <select name="lookupAttributeKey">
+                            <option value="">(none)</option>
+                            <option>Username</option><option>EventName</option><option>EventSource</option>
+                            <option>ResourceName</option><option>ResourceType</option><option>AccessKeyId</option>
+                            <option>EventId</option><option>ReadOnly</option>
+                        </select>
+                    </label>
+                    <label>Filter value <input name="lookupAttributeValue" placeholder="victim-user"></label>
+                    <button type="submit" class="primary">Acquire from CloudTrail</button>
+                </form>
+            </section>
+        </section>
+    </main>
+</div>
+
+<div id="toast" class="toast" role="alert" hidden></div>
+<script src="js/dashboard.js"></script>
+</body>
+</html>

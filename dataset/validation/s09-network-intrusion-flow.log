@@ -1,0 +1,3 @@
+version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status
+2 111122223333 eni-0a1b2c3d4e5f60001 203.0.113.50 10.0.1.25 51515 22 6 45 9800 1791975720 1791975780 ACCEPT OK
+2 111122223333 eni-0a1b2c3d4e5f60001 10.0.1.25 203.0.113.77 45001 443 6 60000 90000000 1791976800 1791976860 ACCEPT OK
